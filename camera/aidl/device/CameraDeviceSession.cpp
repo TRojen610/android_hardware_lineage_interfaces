@@ -9,23 +9,6 @@
 
 #include "CameraDeviceSession.h"
 
-// grus: stack corruption probe
-#include <string.h>
-#include <stdlib.h>
-static void grusStackDiff(const char* tag, const uint32_t* base, const uint32_t* snap, size_t n) {
-    int shown = 0;
-    for (size_t i = 0; i < n && shown < 64; i++) {
-        if (base[i] != snap[i]) {
-            uint32_t v = base[i]; char a[5];
-            for (int k = 0; k < 4; k++) { char c = (v >> (8 * k)) & 0xff; a[k] = (c >= 32 && c < 127) ? c : '.'; }
-            a[4] = 0;
-            ALOGE("GRUSPROBE %s +0x%zx (%p): %08x -> %08x '%s'", tag, i * 4, &base[i], snap[i], v, a);
-            shown++;
-        }
-    }
-    ALOGE("GRUSPROBE %s done, %d diffs shown", tag, shown);
-}
-
 #include <CameraModule.h>
 #include <aidl/android/hardware/camera/device/ErrorMsg.h>
 #include <aidl/android/hardware/camera/device/ShutterMsg.h>
@@ -919,17 +902,9 @@ ndk::ScopedAStatus CameraDeviceSession::configureStreams(
         return fromStatus(Status::INTERNAL_ERROR);
     }
 
-    const size_t kProbeWords = 1024;
-    const uint32_t* probeBase = (const uint32_t*)__builtin_frame_address(0);
-    uint32_t* probeSnap = (uint32_t*)malloc(kProbeWords * 4);
-    memcpy(probeSnap, probeBase, kProbeWords * 4);
-    ALOGE("GRUSPROBE frame=%p stream_list=%p streams=%zu sp~%p", probeBase, &stream_list,
-          (size_t)stream_list.num_streams, &kProbeWords);
     ATRACE_BEGIN("camera3->configure_streams");
     status_t ret = mDevice->ops->configure_streams(mDevice, &stream_list);
     ATRACE_END();
-    grusStackDiff("after_configure", probeBase, probeSnap, kProbeWords);
-    free(probeSnap);
 
     // In case Hal returns error most likely it was not able to release
     // the corresponding resources of the deleted streams.
