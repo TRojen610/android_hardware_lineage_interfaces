@@ -9,6 +9,23 @@
 
 #include "CameraDeviceSession.h"
 
+// grus: CamX's configure_streams writes two words a fixed distance above the
+// frame that calls it. Call it through a frame with spare stack space above
+// it so those writes land in that space instead of in binder frames.
+__attribute__((noinline)) static int grusConfigureStreamsInner(camera3_device_t* dev,
+        camera3_stream_configuration_t* streamList) {
+    return dev->ops->configure_streams(dev, streamList);
+}
+
+__attribute__((noinline)) static int grusConfigureStreams(camera3_device_t* dev,
+        camera3_stream_configuration_t* streamList) {
+    volatile uint8_t pad[4096];
+    pad[0] = 0;
+    int ret = grusConfigureStreamsInner(dev, streamList);
+    pad[sizeof(pad) - 1] = pad[0];
+    return ret;
+}
+
 #include <CameraModule.h>
 #include <aidl/android/hardware/camera/device/ErrorMsg.h>
 #include <aidl/android/hardware/camera/device/ShutterMsg.h>
@@ -903,7 +920,7 @@ ndk::ScopedAStatus CameraDeviceSession::configureStreams(
     }
 
     ATRACE_BEGIN("camera3->configure_streams");
-    status_t ret = mDevice->ops->configure_streams(mDevice, &stream_list);
+    status_t ret = grusConfigureStreams(mDevice, &stream_list);
     ATRACE_END();
 
     // In case Hal returns error most likely it was not able to release
