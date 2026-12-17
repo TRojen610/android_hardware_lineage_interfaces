@@ -23,6 +23,7 @@
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 #include <log/log.h>
+#include <unistd.h>
 
 using ::android::hardware::camera::provider::implementation::CameraProvider;
 
@@ -43,6 +44,13 @@ int main() {
             AServiceManager_addService(defaultProvider->asBinder().get(), serviceName.c_str());
     LOG_ALWAYS_FATAL_IF(ret != EX_NONE, "Error while registering camera provider service: %d", ret);
 
-    ABinderProcess_joinThreadPool();
+    // Serve binder calls from pool threads, not from this thread: CamX keeps
+    // pointers to stack data from module init (run above) and writes to them
+    // later, which corrupts binder frames when calls are handled on the stack
+    // that was used for init.
+    ABinderProcess_startThreadPool();
+    while (true) {
+        pause();
+    }
     return EXIT_FAILURE;  // should not reach
 }
